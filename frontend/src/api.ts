@@ -1,4 +1,9 @@
-import type { ProcessingSessionDto, SessionArtifactsDto } from './types';
+import type {
+  AlignmentEvaluationReport,
+  AlignmentEvaluationRequest,
+  ProcessingSessionDto,
+  SessionArtifactsDto,
+} from './types';
 
 export class ApiError extends Error {
   readonly status: number;
@@ -99,6 +104,25 @@ export const fetchArtifacts = async (id: string, signal?: AbortSignal): Promise<
     );
   }
   return body as SessionArtifactsDto;
+};
+
+export const evaluateAlignment = async (
+  id: string,
+  request: AlignmentEvaluationRequest,
+): Promise<AlignmentEvaluationReport> => {
+  const response = await fetch(`/api/sessions/${id}/alignment/evaluate`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(request),
+  });
+  const body = parseJson(await response.text());
+  if (!response.ok || !body) {
+    throw new ApiError(
+      extractProblemMessage(body, `Alignment evaluation failed (HTTP ${response.status}).`),
+      response.status,
+    );
+  }
+  return body as AlignmentEvaluationReport;
 };
 
 export const getVideoUrl = (id: string): string => `/api/sessions/${encodeURIComponent(id)}/video`;
