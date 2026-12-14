@@ -9,6 +9,8 @@ public sealed class SessionProcessingWorker : BackgroundService
     private readonly ISessionRepository _repository;
     private readonly ISessionStorage _storage;
     private readonly IMediaExtractor _extractor;
+    private readonly IFrameOcrExtractor _ocrExtractor;
+    private readonly ITemporalAlignmentEngine _alignmentEngine;
     private readonly ILogger<SessionProcessingWorker> _logger;
 
     public SessionProcessingWorker(
@@ -16,12 +18,16 @@ public sealed class SessionProcessingWorker : BackgroundService
         ISessionRepository repository,
         ISessionStorage storage,
         IMediaExtractor extractor,
+        IFrameOcrExtractor ocrExtractor,
+        ITemporalAlignmentEngine alignmentEngine,
         ILogger<SessionProcessingWorker> logger)
     {
         _queue = queue;
         _repository = repository;
         _storage = storage;
         _extractor = extractor;
+        _ocrExtractor = ocrExtractor;
+        _alignmentEngine = alignmentEngine;
         _logger = logger;
     }
 
@@ -108,10 +114,37 @@ public sealed class SessionProcessingWorker : BackgroundService
             },
             cancellationToken);
 
-        ReportProgress(sessionId, 95, "Saving artifacts");
+        await ReportProgressAsync(sessionId, 82, "Running local OCR on keyframes");
+        var ocr = await _ocrExtractor.ExtractTextAsync(sessionDirectory, output.Frames, cancellationToken);
 
-        var events = _repository.Get(sessionId)?.TechnicalEvents ?? [];
-        var artifacts = new SessionArtifacts(output.Video, output.Frames, output.AudioIntervals, events);
+        await ReportProgressAsync(sessionId, 92, "Aligning technical events");
+        var current = _repository.Get(sessionId);
+        var events = current?.TechnicalEvents ?? [];
+        var alignment = _alignmentEngine.Align(
+            events,
+            ocr.Frames,
+            output.Video.DurationSeconds,
+            current?.ManualReferenceOffsetSeconds);
+
+        if (!string.IsNullOrWhiteSpace(ocr.WarningMessage))
+        {
+            alignment = alignment with
+            {
+                WarningMessage = string.IsNullOrWhiteSpace(alignment.WarningMessage)
+                    ? ocr.WarningMessage
+                    : $"{alignment.WarningMessage} {ocr.WarningMessage}"
+            };
+        }
+
+        await ReportProgressAsync(sessionId, 96, "Saving artifacts");
+
+        var artifacts = new SessionArtifacts(
+            output.Video,
+            output.Frames,
+            output.AudioIntervals,
+            events,
+            ocr.Frames,
+            alignment);
         await _storage.SaveArtifactsAsync(sessionId, artifacts, cancellationToken);
 
         _repository.Update(sessionId, session =>
@@ -121,6 +154,12 @@ public sealed class SessionProcessingWorker : BackgroundService
             session.ProcessingStage = "Completed";
             session.Status = SessionStatus.ReadyForReview;
         });
+    }
+
+    private Task ReportProgressAsync(Guid sessionId, int percent, string stage)
+    {
+        ReportProgress(sessionId, percent, stage);
+        return Task.CompletedTask;
     }
 
     private void ReportProgress(Guid sessionId, int percent, string stage) =>

@@ -28,4 +28,6 @@ public sealed record SessionArtifacts(
     VideoMetadata Video,
     IReadOnlyList<ExtractedFrame> Frames,
     IReadOnlyList<AudioActivityInterval> AudioIntervals,
-    IReadOnlyList<TechnicalEvent> TechnicalEvents);
+    IReadOnlyList<TechnicalEvent> TechnicalEvents,
+    IReadOnlyList<FrameOcrResult>? FrameOcr = null,
+    AlignmentResult? Alignment = null);

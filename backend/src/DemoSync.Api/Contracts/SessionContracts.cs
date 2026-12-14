@@ -58,12 +58,16 @@ public sealed record SessionArtifactsDto(
     IReadOnlyList<ExtractedFrame> Frames,
     IReadOnlyList<AudioActivityInterval> AudioIntervals,
     IReadOnlyList<TechnicalEvent> TechnicalEvents,
-    double? AppliedReferenceOffsetSeconds)
+    double? AppliedReferenceOffsetSeconds,
+    IReadOnlyList<FrameOcrResult>? FrameOcr = null,
+    AlignmentResult? Alignment = null)
 {
     public static SessionArtifactsDto From(SessionArtifacts artifacts, double? appliedReferenceOffsetSeconds) => new(
         artifacts.Video,
         artifacts.Frames,
         artifacts.AudioIntervals,
         artifacts.TechnicalEvents,
-        appliedReferenceOffsetSeconds);
+        appliedReferenceOffsetSeconds,
+        artifacts.FrameOcr,
+        artifacts.Alignment);
 }
