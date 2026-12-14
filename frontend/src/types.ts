@@ -43,11 +43,74 @@ export interface TechnicalEvent {
   isAnchorable: boolean;
 }
 
+export interface FrameOcrResult {
+  frameIndex: number;
+  timestampSeconds: number;
+  fileName: string;
+  extractedText: string;
+  meanConfidence: number;
+}
+
+export interface AlignedEventMatch {
+  eventIndex: number;
+  logTimestampSeconds: number;
+  alignedVideoSeconds: number;
+  matchedFrameIndex: number | null;
+  matchedFrameFileName: string | null;
+  similarityScore: number;
+  temporalResidualSeconds: number;
+  isMatched: boolean;
+}
+
+export type AlignmentMethod = 'AutomaticDtw' | 'ManualOffset' | 'FallbackUncalibrated';
+
+export interface AlignmentResult {
+  method: AlignmentMethod;
+  estimatedOffsetSeconds: number;
+  appliedManualOffsetSeconds: number | null;
+  confidenceScore: number;
+  matchedAnchorRatio: number;
+  isReliable: boolean;
+  warningMessage: string | null;
+  processingTimeMs: number;
+  matches: AlignedEventMatch[];
+}
+
+export interface GroundTruthPair {
+  eventIndex: number;
+  groundTruthVideoSeconds: number;
+}
+
+export interface AlignmentEvaluationRequest {
+  groundTruth: GroundTruthPair[];
+  toleranceSeconds: number;
+}
+
+export interface AlgorithmMetrics {
+  algorithmName: string;
+  meanAbsoluteErrorSeconds: number;
+  medianAbsoluteErrorSeconds: number;
+  maxErrorSeconds: number;
+  withinTolerancePercent: number;
+  matchedEventPercent: number;
+  processingTimeMs: number;
+}
+
+export interface AlignmentEvaluationReport {
+  toleranceSeconds: number;
+  evaluatedEventCount: number;
+  proposedDtw: AlgorithmMetrics;
+  baselineRawTimestamp: AlgorithmMetrics;
+  baselineGreedyOcr: AlgorithmMetrics;
+}
+
 export interface SessionArtifacts {
   video: VideoMetadata;
   frames: ExtractedFrame[];
   audioIntervals: AudioActivityInterval[];
   technicalEvents: TechnicalEvent[];
+  frameOcr?: FrameOcrResult[] | null;
+  alignment?: AlignmentResult | null;
 }
 
 export interface SessionArtifactsDto extends SessionArtifacts {

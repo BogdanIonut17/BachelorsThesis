@@ -50,7 +50,10 @@ public sealed class ProcessRunner : IProcessRunner
         {
             throw new MediaExtractionException(
                 $"Could not start '{fileName}'. Ensure it is installed and on PATH, or configure its path in the 'Ffmpeg' settings.",
-                exception);
+                exception)
+            {
+                ToolUnavailable = true
+            };
         }
 
         process.StandardInput.Close();

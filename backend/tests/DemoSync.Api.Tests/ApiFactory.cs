@@ -14,15 +14,21 @@ public class ApiFactory : WebApplicationFactory<Program>
     /// <summary>When set, the fake extractor blocks until this task completes.</summary>
     protected virtual Task? ProcessingGate => null;
 
+    /// <summary>Non-null makes the fake OCR report itself unavailable with this warning.</summary>
+    protected virtual string? OcrUnavailableWarning => null;
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseSetting("Storage:RootPath", StorageRoot);
 
         var gate = ProcessingGate;
+        var ocrWarning = OcrUnavailableWarning;
         builder.ConfigureTestServices(services =>
         {
             services.RemoveAll<IMediaExtractor>();
             services.AddSingleton<IMediaExtractor>(new FakeMediaExtractor(gate));
+            services.RemoveAll<IFrameOcrExtractor>();
+            services.AddSingleton<IFrameOcrExtractor>(new FakeFrameOcrExtractor(ocrWarning));
         });
     }
 
@@ -42,6 +48,11 @@ public class ApiFactory : WebApplicationFactory<Program>
             }
         }
     }
+}
+
+public sealed class NoOcrApiFactory : ApiFactory
+{
+    protected override string? OcrUnavailableWarning => "Local OCR is unavailable: tesseract was not found.";
 }
 
 public sealed class GatedApiFactory : ApiFactory

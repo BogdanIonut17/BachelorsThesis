@@ -16,19 +16,25 @@ public sealed class SessionsController : ControllerBase
     private readonly ISessionRepository _repository;
     private readonly IBackgroundJobQueue _queue;
     private readonly ISessionStorage _storage;
+    private readonly ITemporalAlignmentEngine _alignmentEngine;
+    private readonly IAlignmentEvaluationService _evaluationService;
 
     public SessionsController(
         IUploadValidator validator,
         ISessionUploadService uploadService,
         ISessionRepository repository,
         IBackgroundJobQueue queue,
-        ISessionStorage storage)
+        ISessionStorage storage,
+        ITemporalAlignmentEngine alignmentEngine,
+        IAlignmentEvaluationService evaluationService)
     {
         _validator = validator;
         _uploadService = uploadService;
         _repository = repository;
         _queue = queue;
         _storage = storage;
+        _alignmentEngine = alignmentEngine;
+        _evaluationService = evaluationService;
     }
 
     private static readonly System.Text.RegularExpressions.Regex FrameFileNamePattern = new(
@@ -197,7 +203,72 @@ public sealed class SessionsController : ControllerBase
         {
             await _queue.EnqueueAsync(id, cancellationToken);
         }
+        else if (session.Status == SessionStatus.ReadyForReview && session.Artifacts is { } existing)
+        {
+            // Re-align from the stored OCR results; FFmpeg and OCR do not need to run again.
+            var alignment = _alignmentEngine.Align(
+                existing.TechnicalEvents,
+                existing.FrameOcr ?? [],
+                existing.Video.DurationSeconds,
+                offset);
+            var updatedArtifacts = existing with { Alignment = alignment };
+
+            await _storage.SaveArtifactsAsync(id, updatedArtifacts, cancellationToken);
+            session = _repository.Update(id, s => s.Artifacts = updatedArtifacts) ?? session;
+        }
 
         return Ok(ProcessingSessionDto.From(session));
+    }
+
+    [HttpPost("{id:guid}/alignment/evaluate")]
+    [ProducesResponseType<AlignmentEvaluationReport>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public IActionResult EvaluateAlignment(Guid id, [FromBody] AlignmentEvaluationRequest request)
+    {
+        if (request.GroundTruth is null || request.GroundTruth.Count == 0)
+        {
+            ModelState.AddModelError(nameof(request.GroundTruth), "Ground truth must contain at least one pair.");
+        }
+        else if (request.GroundTruth.Any(pair => pair is null || !double.IsFinite(pair.GroundTruthVideoSeconds)))
+        {
+            ModelState.AddModelError(nameof(request.GroundTruth), "Ground truth video times must be finite numbers.");
+        }
+
+        if (!double.IsFinite(request.ToleranceSeconds) || request.ToleranceSeconds <= 0)
+        {
+            ModelState.AddModelError(nameof(request.ToleranceSeconds), "Tolerance must be a finite number greater than zero.");
+        }
+
+        if (!ModelState.IsValid)
+        {
+            return ValidationProblem(ModelState);
+        }
+
+        var session = _repository.Get(id);
+        if (session is null)
+        {
+            return NotFound();
+        }
+
+        if (session.Status != SessionStatus.ReadyForReview || session.Artifacts is null)
+        {
+            return Conflict(new ProblemDetails
+            {
+                Status = StatusCodes.Status409Conflict,
+                Title = "Alignment evaluation is not available yet.",
+                Detail = $"Session is in status '{session.Status}'; evaluation requires ReadyForReview."
+            });
+        }
+
+        var report = _evaluationService.Evaluate(session.Artifacts, request);
+        if (report.EvaluatedEventCount == 0)
+        {
+            ModelState.AddModelError(nameof(request.GroundTruth), "None of the ground-truth event indexes exist in this session.");
+            return ValidationProblem(ModelState);
+        }
+
+        return Ok(report);
     }
 }

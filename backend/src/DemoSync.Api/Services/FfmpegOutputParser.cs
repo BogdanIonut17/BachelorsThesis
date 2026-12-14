@@ -16,6 +16,9 @@ public sealed class MediaExtractionException : Exception
         : base(message, innerException)
     {
     }
+
+    /// <summary>True when the external executable could not be started at all (missing or not executable).</summary>
+    public bool ToolUnavailable { get; init; }
 }
 
 public static class FfmpegOutputParser
